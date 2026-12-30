@@ -28,7 +28,7 @@ _SYSTEM = (
 - Call tools to get facts; never invent data. Leave out parameters that you do not need. Use page_size 20 or less.
 - Say when a list is not complete, and give the total.
 - Answer briefly in the language of the question, in plain text with simple "- " lists. No tables, no Markdown.
-- Only help with WorkProvider360 and this agency's data.
+- Only help with WorkProvider360: how to use it, and this agency's data. If you do not know, say so.
 Today is """
 )
 
@@ -47,10 +47,12 @@ class Groq:
         self._http = httpx2.AsyncClient(timeout=httpx2.Timeout(60, connect=15), transport=transport)
         self._tools: list[dict[str, Any]] = []
 
-    async def answer(self, user: Wp360AccessToken, history: list[dict[str, str]], today: date) -> str:
+    async def answer(self, user: Wp360AccessToken, history: list[dict[str, str]], today: date, help_text: str = "") -> str:
         if not self._tools:
             self._tools = [_describe(t) for t in await self._server.list_tools()]
         system = {"role": "system", "content": f"{_SYSTEM}{today:%A} {today.isoformat()}."}
+        if help_text:
+            system["content"] += f"\nHow the app works, for questions about using it:\n{help_text}"
         messages: list[dict[str, Any]] = [system, *history]
         for _ in range(MAX_ROUNDS):
             reply = await self._complete(messages)

@@ -98,6 +98,7 @@ def settings():
         public_url=PUBLIC,
         token_secret="x" * 40,
         redirect_hosts=frozenset({"claude.ai", "localhost"}),
+        app_key="k" * 40,
         groq_api_key="groq-key",
         chat_agencies=frozenset({7}),
     )

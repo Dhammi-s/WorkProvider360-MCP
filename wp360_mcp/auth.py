@@ -12,7 +12,7 @@ import json
 import secrets
 import time
 import zlib
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 
@@ -41,7 +41,8 @@ SIGN_IN_SECONDS = 15 * 60
 CODE_SECONDS = 2 * 60
 REFRESH_SECONDS = 7 * 24 * 3600  # as long as a WorkProvider360 refresh token lives
 REPLAY_SECONDS = 60
-CHAT = "chat"  # client id of our own chat page; never a registered assistant
+APP = "app"  # the assistant inside the WorkProvider360 app
+APP_TOKEN_SECONDS = 10 * 60
 
 
 class Sealer:
@@ -217,8 +218,9 @@ class Wp360OAuth(OAuthAuthorizationServerProvider[Wp360AuthorizationCode, Wp360R
 
     async def load_access_token(self, token: str) -> Wp360AccessToken | None:
         data = self._sealer.open("access", token)
-        if data is None:
-            return None
+        return self._access_token(token, data) if data else None
+
+    def _access_token(self, token: str, data: dict[str, Any]) -> Wp360AccessToken:
         return Wp360AccessToken(
             token=token,
             client_id=data["c"],
@@ -274,43 +276,22 @@ class Wp360OAuth(OAuthAuthorizationServerProvider[Wp360AuthorizationCode, Wp360R
             self._replays.pop(key, None)
             raise
 
-    # Our own chat page ----------------------------------------------------------------
+    # The assistant inside the WorkProvider360 app ---------------------------------------
 
-    def chat_login_url(self, state: str) -> str:
-        uri = f"{self._settings.public_url}/chat/signed-in"
-        name = "WorkProvider360 chat"
-        return self._login_url(
-            {"client": CHAT, "name": name, "state": state, "challenge": "", "uri": uri, "explicit": True}
-        )
+    async def app_token(self, access_token: str) -> tuple[str, int]:
+        """A short, read-only token for a user of the app, from their own WorkProvider360 access token."""
+        user = await self._api.get(access_token, "/users/me")
+        claims = _claims(access_token)  # the API has just accepted the token, so its claims are genuine
+        agency_id, now = int(claims["agency_id"]), int(time.time())
+        if user["roleId"] not in STAFF_ROLES or agency_id not in self._settings.chat_agencies:
+            raise ApiError("The assistant with live data is not switched on for this user.", 403)
+        expires = min(int(claims["exp"]), now + APP_TOKEN_SECONDS)
+        data = {"c": APP, "a": agency_id, "u": user["userId"], "s": access_token, "exp": expires}
+        return self._sealer.seal(APP, data), expires - now
 
-    def redeem_chat_code(self, code: str) -> Session | None:
-        found = self._codes.get(code)
-        if found is None or found.client_id != CHAT or found.expires_at < time.time():
-            return None
-        return self._codes.pop(code).session
-
-    def seal_chat(self, session: Session) -> str:
-        return self._sealer.seal(CHAT, {"v": asdict(session), "exp": int(time.time()) + REFRESH_SECONDS})
-
-    async def open_chat(self, sealed: str) -> Session | None:
-        """The session of a chat cookie, renewed when it is about to expire."""
-        data = self._sealer.open(CHAT, sealed)
-        if data is None:
-            return None
-        session = Session(**data["v"])
-        if session.expires_at > time.time() + 120:
-            return session
-        return await self._renew(session.agency_id, session.access_token, session.refresh_token)
-
-    def chat_token(self, session: Session) -> Wp360AccessToken:
-        return Wp360AccessToken(
-            token="",
-            client_id=CHAT,
-            scopes=[SCOPE],
-            session=session.access_token,
-            agency_id=session.agency_id,
-            user_id=session.user_id,
-        )
+    def load_app_token(self, token: str) -> Wp360AccessToken | None:
+        data = self._sealer.open(APP, token)
+        return self._access_token(token, data) if data else None
 
     async def revoke_token(self, token: Wp360AccessToken | Wp360RefreshToken) -> None:
         """Not offered: the API can only end all sessions of a user, which would also sign them out of the web."""
@@ -318,3 +299,8 @@ class Wp360OAuth(OAuthAuthorizationServerProvider[Wp360AuthorizationCode, Wp360R
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+def _claims(jwt: str) -> dict[str, Any]:
+    payload = jwt.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))

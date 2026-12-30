@@ -20,7 +20,8 @@ class Settings:
     public_url: str  # address of this server, without a slash at the end
     token_secret: str
     redirect_hosts: frozenset[str]
-    groq_api_key: str = ""  # empty = no chat page
+    app_key: str = ""  # shared with the WorkProvider360 API; empty = no assistant for the app
+    groq_api_key: str = ""
     groq_model: str = DEFAULT_GROQ_MODEL
     chat_agencies: frozenset[int] = frozenset()  # agencies whose data may go to Groq
 
@@ -53,11 +54,15 @@ def load(env: Mapping[str, str] = os.environ) -> Settings:
     agencies = [a.strip() for a in env.get("CHAT_AGENCY_IDS", "").split(",") if a.strip()]
     if not all(a.isascii() and a.isdigit() for a in agencies):
         raise ConfigError("Set CHAT_AGENCY_IDS to Agency IDs with commas between them, for example 7,12.")
+    app_key = env.get("APP_KEY", "").strip()
+    if app_key and len(app_key) < 32:
+        raise ConfigError("Set APP_KEY to a random text of at least 32 characters.")
     return Settings(
         api_url=_url("WP360_API_URL", env.get("WP360_API_URL", "")),
         public_url=_url("PUBLIC_URL", public_url),
         token_secret=secret,
         redirect_hosts=frozenset(h.strip().lower() for h in hosts.split(",") if h.strip()),
+        app_key=app_key,
         groq_api_key=env.get("GROQ_API_KEY", "").strip(),
         groq_model=env.get("GROQ_MODEL", "").strip() or DEFAULT_GROQ_MODEL,
         chat_agencies=frozenset(int(a) for a in agencies),

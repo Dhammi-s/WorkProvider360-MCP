@@ -15,8 +15,8 @@ from starlette.responses import JSONResponse, Response
 
 from . import __version__, config
 from .api import Wp360Api
+from .app_api import AppApi
 from .auth import SCOPE, Wp360OAuth
-from .chat import ChatPage
 from .groq import Groq
 from .login import LoginPage
 from .tools import INSTRUCTIONS, register_tools
@@ -49,11 +49,9 @@ def create_app(settings: config.Settings, transport: httpx2.AsyncBaseTransport |
     server.custom_route("/login", methods=["GET"])(login.show)
     server.custom_route("/login", methods=["POST"])(login.submit)
 
-    chat = ChatPage(settings, oauth, Groq(settings.groq_api_key, settings.groq_model, server, transport))
-    server.custom_route("/", methods=["GET"])(chat.show)
-    server.custom_route("/chat/signed-in", methods=["GET"])(chat.signed_in)
-    server.custom_route("/chat/ask", methods=["POST"])(chat.ask)
-    server.custom_route("/chat/sign-out", methods=["POST"])(chat.sign_out)
+    app_api = AppApi(settings, oauth, Groq(settings.groq_api_key, settings.groq_model, server, transport))
+    server.custom_route("/api/token", methods=["POST"])(app_api.token)
+    server.custom_route("/api/ask", methods=["POST"])(app_api.ask)
 
     @server.custom_route("/health", methods=["GET"])
     async def health(_: Request) -> Response:
