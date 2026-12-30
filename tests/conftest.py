@@ -21,6 +21,8 @@ class FakeApi(httpx2.AsyncBaseTransport):
         self.down = False
         self.answers: dict[str, object] = {}
         self.minutes = 60
+        self.groq: list[object] = []  # what Groq answers, in order
+        self.groq_asked: list[dict] = []
 
     def session(self) -> dict:
         self.logins += 1
@@ -39,6 +41,11 @@ class FakeApi(httpx2.AsyncBaseTransport):
         self.requests.append(request)
         if self.down:
             raise httpx2.ConnectError("down")
+        if request.url.host == "api.groq.com":
+            assert request.headers["authorization"] == "Bearer groq-key"
+            self.groq_asked.append(json.loads(request.content))
+            answer = self.groq.pop(0)
+            return answer if isinstance(answer, httpx2.Response) else groq_message(answer)
         path = request.url.path.removeprefix("/api")
         if path == "/auth/login":
             if json.loads(request.content)["password"] != "right":
@@ -62,6 +69,18 @@ class FakeApi(httpx2.AsyncBaseTransport):
         return httpx2.Response(status, json={"success": False, "message": message})
 
 
+def groq_message(answer) -> httpx2.Response:
+    """A text, or a list of (tool, arguments) that Groq wants to call."""
+    message = {"role": "assistant", "content": answer}
+    if isinstance(answer, list):
+        calls = [
+            {"id": f"c{i}", "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
+            for i, (name, arguments) in enumerate(answer)
+        ]
+        message = {"role": "assistant", "content": None, "tool_calls": calls}
+    return httpx2.Response(200, json={"choices": [{"message": message}]})
+
+
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
@@ -79,6 +98,8 @@ def settings():
         public_url=PUBLIC,
         token_secret="x" * 40,
         redirect_hosts=frozenset({"claude.ai", "localhost"}),
+        groq_api_key="groq-key",
+        chat_agencies=frozenset({7}),
     )
 
 

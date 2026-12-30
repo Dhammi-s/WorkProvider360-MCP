@@ -12,7 +12,7 @@ import json
 import secrets
 import time
 import zlib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlencode
 
@@ -41,6 +41,7 @@ SIGN_IN_SECONDS = 15 * 60
 CODE_SECONDS = 2 * 60
 REFRESH_SECONDS = 7 * 24 * 3600  # as long as a WorkProvider360 refresh token lives
 REPLAY_SECONDS = 60
+CHAT = "chat"  # client id of our own chat page; never a registered assistant
 
 
 class Sealer:
@@ -95,7 +96,7 @@ class Wp360OAuth(OAuthAuthorizationServerProvider[Wp360AuthorizationCode, Wp360R
         self._api = api
         self._sealer = Sealer(settings.token_secret)
         self._codes: dict[str, Wp360AuthorizationCode] = {}
-        self._replays: dict[str, tuple[float, asyncio.Task[OAuthToken]]] = {}
+        self._replays: dict[str, tuple[float, asyncio.Task[Session]]] = {}
 
     # Assistants (OAuth clients) -------------------------------------------------------
 
@@ -144,8 +145,7 @@ class Wp360OAuth(OAuthAuthorizationServerProvider[Wp360AuthorizationCode, Wp360R
             self._check_redirect(params.redirect_uri)  # again: the allowed hosts may have changed since
         except RegistrationError as e:
             raise AuthorizeError("unauthorized_client", e.error_description) from None
-        request = self._sealer.seal(
-            "sign-in",
+        return self._login_url(
             {
                 "client": client.client_id,
                 "name": client.client_name or "",
@@ -153,9 +153,11 @@ class Wp360OAuth(OAuthAuthorizationServerProvider[Wp360AuthorizationCode, Wp360R
                 "challenge": params.code_challenge,
                 "uri": str(params.redirect_uri),
                 "explicit": params.redirect_uri_provided_explicitly,
-                "exp": int(time.time()) + SIGN_IN_SECONDS,
-            },
+            }
         )
+
+    def _login_url(self, data: dict[str, Any]) -> str:
+        request = self._sealer.seal("sign-in", {**data, "exp": int(time.time()) + SIGN_IN_SECONDS})
         return f"{self._settings.public_url}/login?{urlencode({'request': request})}"
 
     def sign_in_request(self, sealed: str) -> SignInRequest | None:
@@ -249,23 +251,66 @@ class Wp360OAuth(OAuthAuthorizationServerProvider[Wp360AuthorizationCode, Wp360R
     async def exchange_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: Wp360RefreshToken, scopes: list[str]
     ) -> OAuthToken:
-        """WorkProvider360 accepts a refresh token once. An assistant may send it twice (two calls at the same
-        moment, or a lost answer), so the same answer is given again for a minute instead of signing the user out."""
-        now = time.time()
-        self._replays = {k: v for k, v in self._replays.items() if v[0] > now}
-        key = _digest(refresh_token.token)
-        if key not in self._replays:
-            self._replays[key] = (now + REPLAY_SECONDS, asyncio.create_task(self._renew(client.client_id, refresh_token)))
         try:
-            return await asyncio.shield(self._replays[key][1])
+            session = await self._renew(refresh_token.agency_id, refresh_token.session, refresh_token.session_refresh)
+            return self._issue(client.client_id, session)
         except ApiError as e:
-            self._replays.pop(key, None)
             if e.is_outage:  # not the fault of the token: keep the connection and let the assistant try again
                 raise HTTPException(503, "WorkProvider360 cannot be reached right now.") from None
             raise TokenError("invalid_grant", "The WorkProvider360 sign-in has ended. Connect again.") from None
 
-    async def _renew(self, client_id: str, token: Wp360RefreshToken) -> OAuthToken:
-        return self._issue(client_id, await self._api.refresh(token.agency_id, token.session, token.session_refresh))
+    async def _renew(self, agency_id: int, access_token: str, refresh_token: str) -> Session:
+        """WorkProvider360 accepts a refresh token once. It may arrive twice (two calls at the same moment, or a
+        lost answer), so the same session is given again for a minute instead of signing the user out."""
+        now = time.time()
+        self._replays = {k: v for k, v in self._replays.items() if v[0] > now}
+        key = _digest(refresh_token)
+        if key not in self._replays:
+            task = asyncio.create_task(self._api.refresh(agency_id, access_token, refresh_token))
+            self._replays[key] = (now + REPLAY_SECONDS, task)
+        try:
+            return await asyncio.shield(self._replays[key][1])
+        except ApiError:
+            self._replays.pop(key, None)
+            raise
+
+    # Our own chat page ----------------------------------------------------------------
+
+    def chat_login_url(self, state: str) -> str:
+        uri = f"{self._settings.public_url}/chat/signed-in"
+        name = "WorkProvider360 chat"
+        return self._login_url(
+            {"client": CHAT, "name": name, "state": state, "challenge": "", "uri": uri, "explicit": True}
+        )
+
+    def redeem_chat_code(self, code: str) -> Session | None:
+        found = self._codes.get(code)
+        if found is None or found.client_id != CHAT or found.expires_at < time.time():
+            return None
+        return self._codes.pop(code).session
+
+    def seal_chat(self, session: Session) -> str:
+        return self._sealer.seal(CHAT, {"v": asdict(session), "exp": int(time.time()) + REFRESH_SECONDS})
+
+    async def open_chat(self, sealed: str) -> Session | None:
+        """The session of a chat cookie, renewed when it is about to expire."""
+        data = self._sealer.open(CHAT, sealed)
+        if data is None:
+            return None
+        session = Session(**data["v"])
+        if session.expires_at > time.time() + 120:
+            return session
+        return await self._renew(session.agency_id, session.access_token, session.refresh_token)
+
+    def chat_token(self, session: Session) -> Wp360AccessToken:
+        return Wp360AccessToken(
+            token="",
+            client_id=CHAT,
+            scopes=[SCOPE],
+            session=session.access_token,
+            agency_id=session.agency_id,
+            user_id=session.user_id,
+        )
 
     async def revoke_token(self, token: Wp360AccessToken | Wp360RefreshToken) -> None:
         """Not offered: the API can only end all sessions of a user, which would also sign them out of the web."""

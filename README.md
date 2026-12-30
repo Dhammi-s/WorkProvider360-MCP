@@ -32,6 +32,20 @@ A push to `master` deploys again after the tests pass.
 The free plan sleeps after 15 quiet minutes and then needs about a minute to wake up, so the first question can fail.
 Change `plan: free` to `plan: starter` in `render.yaml` for daily use.
 
+### Chat with a Groq key
+
+No Claude or other assistant? The server has its own chat page that uses [Groq](https://console.groq.com).
+
+1. In Render, open the service, then **Environment**, and add:
+   - `GROQ_API_KEY`: your Groq key.
+   - `CHAT_AGENCY_IDS`: the Agency IDs that may use the chat, for example `7` or `7,12`. The questions and data of these
+     agencies are sent to Groq, and all their staff share the limits of your key.
+2. Save, wait until the service is **Live**, and open `https://<your-service>.onrender.com/`.
+3. Sign in with your WorkProvider360 login and ask a question.
+
+A free Groq key allows about 8,000 tokens a minute and 100 requests a day. One question takes two or more requests, so
+that is enough to try it, not for a whole team. Turn on **Zero Data Retention** in the Data Controls of Groq.
+
 ### Connect Claude
 
 - **claude.ai or Claude Desktop**: Settings > Connectors > Add custom connector, and enter
@@ -48,6 +62,9 @@ A WorkProvider360 page opens. Enter the Agency ID (or web address), email and pa
 | `TOKEN_SECRET` | yes | Random text, at least 32 characters. Encrypts the sign-ins. Changing it disconnects everybody. |
 | `PUBLIC_URL` | not on Render | Address of this server, without `/mcp`. Set it when you use your own domain. |
 | `ALLOWED_REDIRECT_HOSTS` | no | Assistants that may connect. Default: `claude.ai,claude.com,localhost,127.0.0.1`. |
+| `GROQ_API_KEY` | for the chat | Key of Groq. Without it the chat page is off. |
+| `CHAT_AGENCY_IDS` | for the chat | Agencies that may use the chat, with commas between them. |
+| `GROQ_MODEL` | no | Default: `openai/gpt-oss-120b`. The model must support tools. |
 
 ## Before you use it with real clients
 
@@ -70,6 +87,7 @@ is settled, use a test agency.
 - The assistant gets encrypted tokens that only this server can read. A connection ends after 7 days without use, or
   when the user signs out of WorkProvider360 or changes their password.
 - Sign-in only returns to the assistants in `ALLOWED_REDIRECT_HOSTS`.
+- The chat page keeps the conversation only in the open page. Groq gets questions and results, never a sign-in.
 - The log shows which tool a user id used, never the question or the data.
 - Run **one** instance: sign-in codes live in memory for two minutes.
 

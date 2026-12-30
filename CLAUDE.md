@@ -4,6 +4,8 @@ Python MCP server (SDK `mcp` 2.x) that reads the WorkProvider360 API. See README
 
 - `wp360_mcp/auth.py`: OAuth for assistants. Tokens are encrypted and self-contained; there is no storage.
 - `wp360_mcp/login.py`: sign-in page. `api.py`: API client. `tools.py`: the tools. `shape.py`: trims answers.
+- `wp360_mcp/chat.py`: chat page at `/`. `groq.py`: runs the tools for Groq. Keep tool texts and results short: a free
+  Groq key allows about 8000 tokens a minute.
 
 Rules:
 

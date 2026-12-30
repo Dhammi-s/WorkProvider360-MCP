@@ -131,7 +131,7 @@ async def test_refresh_renews_and_an_ended_session_ends_the_connection(web, api)
 async def test_the_same_refresh_twice_does_not_sign_out(web, api):
     client, tokens = await connect(web)
     both = await asyncio.gather(*(refresh(web, client, tokens["refresh_token"]) for _ in range(2)))
-    assert both[0].json() == both[1].json() and both[0].status_code == 200
+    assert [b.status_code for b in both] == [200, 200]
     assert api.logins == 2
 
 

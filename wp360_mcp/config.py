@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 DEFAULT_REDIRECT_HOSTS = "claude.ai,claude.com,localhost,127.0.0.1"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 
 
@@ -19,6 +20,9 @@ class Settings:
     public_url: str  # address of this server, without a slash at the end
     token_secret: str
     redirect_hosts: frozenset[str]
+    groq_api_key: str = ""  # empty = no chat page
+    groq_model: str = DEFAULT_GROQ_MODEL
+    chat_agencies: frozenset[int] = frozenset()  # agencies whose data may go to Groq
 
     @property
     def mcp_url(self) -> str:
@@ -46,9 +50,15 @@ def load(env: Mapping[str, str] = os.environ) -> Settings:
     # Render tells every web service its own address in RENDER_EXTERNAL_URL.
     public_url = env.get("PUBLIC_URL") or env.get("RENDER_EXTERNAL_URL", "")
     hosts = env.get("ALLOWED_REDIRECT_HOSTS") or DEFAULT_REDIRECT_HOSTS
+    agencies = [a.strip() for a in env.get("CHAT_AGENCY_IDS", "").split(",") if a.strip()]
+    if not all(a.isascii() and a.isdigit() for a in agencies):
+        raise ConfigError("Set CHAT_AGENCY_IDS to Agency IDs with commas between them, for example 7,12.")
     return Settings(
         api_url=_url("WP360_API_URL", env.get("WP360_API_URL", "")),
         public_url=_url("PUBLIC_URL", public_url),
         token_secret=secret,
         redirect_hosts=frozenset(h.strip().lower() for h in hosts.split(",") if h.strip()),
+        groq_api_key=env.get("GROQ_API_KEY", "").strip(),
+        groq_model=env.get("GROQ_MODEL", "").strip() or DEFAULT_GROQ_MODEL,
+        chat_agencies=frozenset(int(a) for a in agencies),
     )

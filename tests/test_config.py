@@ -32,3 +32,11 @@ def test_clean():
         "c": 0, "d": False, "e": [None],
     }  # fmt: skip
     assert len(clean("x" * 5000)) < MAX_TEXT + 20
+
+
+def test_chat_settings():
+    settings = load({**GOOD, "GROQ_API_KEY": " key ", "CHAT_AGENCY_IDS": "7, 12,"})
+    assert (settings.groq_api_key, settings.chat_agencies) == ("key", {7, 12})
+    assert load(GOOD).groq_api_key == ""
+    with pytest.raises(ConfigError, match="CHAT_AGENCY_IDS"):
+        load({**GOOD, "CHAT_AGENCY_IDS": "seven"})

@@ -12,3 +12,7 @@ services:
         value: https://workprovider360.runasp.net/api
       - key: TOKEN_SECRET
         generateValue: true # Render makes a random value once and keeps it
+      - key: GROQ_API_KEY # for the chat page; Render asks for it
+        sync: false
+      - key: CHAT_AGENCY_IDS # agencies that may use the chat, for example 7,12
+        sync: false
