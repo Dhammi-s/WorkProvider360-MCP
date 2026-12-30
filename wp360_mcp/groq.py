@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 from datetime import date
 from typing import Any
 
@@ -13,9 +12,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .auth import UserToken
+from .log import here, step
 from .tools import INSTRUCTIONS
-
-logger = logging.getLogger("wp360_mcp")
 
 URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_ROUNDS = 6
@@ -87,14 +85,17 @@ class Groq:
         if "gpt-oss" in self._model:
             body["reasoning_effort"] = "low"
         for last_try in (False, True):
-            try:
-                response = await self._http.post(URL, headers={"Authorization": f"Bearer {self._key}"}, json=body)
-            except httpx2.HTTPError:
-                raise GroqError("Groq cannot be reached right now. Try again in a moment.") from None
-            if response.is_success:
-                return response.json()["choices"][0]["message"]
+            with step("Groq", f"POST {URL}", messages[-1]["content"]) as line:
+                try:
+                    response = await self._http.post(URL, headers={"Authorization": f"Bearer {self._key}"}, json=body)
+                except httpx2.HTTPError:
+                    raise GroqError("Groq cannot be reached right now. Try again in a moment.") from None
+                line.StatusCode = response.status_code
+                if response.is_success:
+                    line.Output = message = response.json()["choices"][0]["message"]
+                    return message
+                line.fail(f"Groq answered HTTP {response.status_code}: {response.text}", here())
             code = _error_code(response)
-            logger.warning("groq status=%s code=%s", response.status_code, code)
             if last_try:
                 break
             if response.status_code == 429 and (wait := _seconds(response)) <= MAX_WAIT_SECONDS:

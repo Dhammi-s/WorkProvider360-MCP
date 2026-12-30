@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse, Response
 from .auth import ProjectTokens
 from .config import Settings
 from .groq import Groq, GroqError
+from .log import here, note_failure
 
 MAX_BODY = 200_000
 MAX_QUESTION = 2000
@@ -38,6 +39,7 @@ class AppApi:
         try:
             return JSONResponse({"answer": await self._groq.answer(user, *question)}, headers={"Cache-Control": "no-store"})
         except GroqError as e:
+            note_failure(e)
             return _error(str(e), 424)  # not 502: a hosting proxy may replace that with its own page
 
 
@@ -68,4 +70,5 @@ async def _json(request: Request) -> Any:
 
 
 def _error(text: str, status: int) -> JSONResponse:
+    note_failure(text, here(up=1))
     return JSONResponse({"error": text}, status, {"Cache-Control": "no-store"})

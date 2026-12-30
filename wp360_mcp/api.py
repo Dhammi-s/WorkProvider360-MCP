@@ -4,6 +4,8 @@ from typing import Any
 
 import httpx2
 
+from .log import step
+
 
 class ApiError(Exception):
     """A refusal or failure, with a text that can be shown to the user."""
@@ -22,19 +24,22 @@ class Wp360Api:
 
     async def get(self, access_token: str, path: str, params: dict[str, Any] | None = None) -> Any:
         query = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
-        try:
-            response = await self._http.get(path, params=query, headers={"Authorization": f"Bearer {access_token}"})
-        except httpx2.HTTPError:
-            raise ApiError("WorkProvider360 cannot be reached right now. Try again in a moment.") from None
-        try:
-            body = response.json()
-        except ValueError:
-            body = None
-        if not isinstance(body, dict):
-            body = {}
-        if response.is_success and body.get("success") is not False and "data" in body:
-            return body["data"]
-        raise ApiError(_refusal(response.status_code, body), response.status_code)
+        request = self._http.build_request("GET", path, params=query, headers={"Authorization": f"Bearer {access_token}"})
+        with step("API", f"GET {request.url}", query) as line:
+            try:
+                response = await self._http.send(request)
+            except httpx2.HTTPError:
+                raise ApiError("WorkProvider360 cannot be reached right now. Try again in a moment.") from None
+            line.StatusCode, line.Output = response.status_code, response.content
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                body = {}
+            if response.is_success and body.get("success") is not False and "data" in body:
+                return body["data"]
+            raise ApiError(_refusal(response.status_code, body), response.status_code)
 
 
 def _refusal(status: int, body: dict[str, Any]) -> str:

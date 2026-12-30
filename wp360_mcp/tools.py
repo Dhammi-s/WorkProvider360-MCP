@@ -1,6 +1,5 @@
 """The questions an assistant can ask. Every tool only reads, with the rights of the signed-in user."""
 
-import logging
 from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from functools import wraps
@@ -15,8 +14,6 @@ from pydantic import Field
 from .api import ApiError, Wp360Api
 from .auth import UserToken
 from .shape import clean, local_times, only, page_of, paged
-
-logger = logging.getLogger("wp360_mcp")
 
 MAX_DAYS = 92
 
@@ -43,17 +40,10 @@ def register_tools(server: MCPServer, api: Wp360Api) -> None:
         def add(fn: Callable[..., Awaitable[dict[str, Any]]]) -> None:
             @wraps(fn)
             async def run(*args: Any, **kwargs: Any) -> dict[str, Any]:
-                user = _user()
-                result = "error"
                 try:
-                    answer = await fn(*args, **kwargs)
-                    result = "ok"
-                    return answer
+                    return await fn(*args, **kwargs)
                 except ApiError as e:
-                    result = str(e.status)
                     raise ToolError(e.message) from None
-                finally:  # who asked what kind of question; never the arguments or the data
-                    logger.info("tool=%s agency=%s user=%s result=%s", fn.__name__, user.agency_id, user.user_id, result)
 
             server.tool(title=title, annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))(run)
 

@@ -13,5 +13,11 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: ISLOGENABLED # 1: save the request log in the monitoring database; 0: do not save it
+        value: "1"
+      - key: MONITORING_DB # the same value as MonitoringDb:ConnectionString of the API
+        sync: false
+      - key: LOGS_PASSWORD # opens the log page; at least 16 characters
+        sync: false
       - key: CHAT_AGENCY_IDS # agencies that may use it, for example 7,12; empty: every agency
         sync: false

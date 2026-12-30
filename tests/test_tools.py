@@ -111,9 +111,10 @@ async def test_refusals_are_shown_without_details(web, token, api):
     assert "cannot be reached" in await tool(web, token, "list_offices")
 
 
-async def test_logs_have_no_data(web, token, api, caplog):
+async def test_the_output_of_the_server_has_no_data(web, token, api, caplog):
     api.answers["/users"] = [user(1, "Zoe Hall")]
     with caplog.at_level(logging.INFO, logger="wp360_mcp"):
         await tool(web, token, "find_staff", search="zoe")
-    line = next(r.getMessage() for r in caplog.records if r.name == "wp360_mcp")
-    assert line == "tool=find_staff agency=7 user=42 result=ok"
+    lines = [r.getMessage() for r in caplog.records if r.name == "wp360_mcp"]
+    assert any("step=Tool target=find_staff agency=7 user=42" in line for line in lines)
+    assert "zoe" not in " ".join(lines).lower()

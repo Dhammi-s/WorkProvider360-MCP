@@ -9,6 +9,7 @@ import jwt
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
 from .config import Settings
+from .log import note_failure
 
 STAFF_ROLES = {1, 2, 3, 4}  # Super Admin, Admin, Manager, caregiver; not clients
 
@@ -44,7 +45,8 @@ class ProjectTokens(TokenVerifier):
                 user_id=int(claims["user_id"]),
                 role_id=int(claims["role_id"]),
             )
-        except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
+        except (jwt.InvalidTokenError, KeyError, ValueError, TypeError) as e:
+            note_failure(e)  # for example "Signature verification failed": JWT_SECRET is not the key of the API
             return None
 
     def allows(self, user: UserToken) -> bool:
