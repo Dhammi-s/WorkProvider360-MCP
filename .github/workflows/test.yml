@@ -29,7 +29,7 @@ jobs:
           docker run -d --name mcp -p 8000:8000 \
             -e WP360_API_URL=https://api.example.com/api \
             -e PUBLIC_URL=http://localhost:8000 \
-            -e TOKEN_SECRET=only-for-this-test-only-for-this-test \
+            -e JWT_SECRET=only-for-this-test-only-for-this-test-only-for-this-test-only-for-this-test \
             wp360-mcp
           curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://localhost:8000/health \
             || { docker logs mcp; exit 1; }

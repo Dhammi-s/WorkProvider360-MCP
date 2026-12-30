@@ -1,92 +1,43 @@
-import base64
 import json
-import time
 
 import httpx2
 import pytest
-from helpers import call, connect
+from conftest import token
 
 from wp360_mcp.groq import MAX_RESULT, fit
 
 pytestmark = pytest.mark.anyio
-KEY = {"X-App-Key": "k" * 40}
 
 
-def jwt(agency=7, seconds=3600):
-    claims = {"agency_id": str(agency), "exp": int(time.time()) + seconds}
-    return f"h.{base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')}.s"
-
-
-@pytest.fixture(autouse=True)
-def me(api):
-    api.answers["/users/me"] = {"userId": 42, "roleId": 2}
-
-
-async def get_token(web, token=None, headers=KEY):
-    return await web.post("/api/token", json={"accessToken": token or jwt()}, headers=headers)
-
-
-async def ask(web, *texts, token=None, **extra):
-    token = token or (await get_token(web)).json()["token"]
+async def ask(web, *texts, user=None, **extra):
     messages = [{"role": ("user", "assistant")[i % 2], "content": t} for i, t in enumerate(texts)]
     body = {"messages": messages, "today": "2026-12-30", **extra}
-    return await web.post("/api/ask", json=body, headers={"Authorization": f"Bearer {token}"})
+    return await web.post("/api/ask", json=body, headers={"Authorization": f"Bearer {user or token()}"})
 
 
 def error(status, code="", **headers):
     return httpx2.Response(status, json={"error": {"code": code, "message": "secret detail"}}, headers=headers)
 
 
-async def test_there_is_no_public_page(web):
-    for path in ("/", "/chat/signed-in", "/api/ask", "/api/token"):
-        assert (await web.get(path)).status_code in (404, 405)
-
-
-async def test_a_token_needs_the_app_key_and_a_real_user(web, api):
-    assert (await get_token(web, headers={})).status_code == 401
-    assert (await get_token(web, headers={"X-App-Key": "wrong"})).status_code == 401
-    assert not api.requests
-    assert (await get_token(web, "nonsense")).status_code == 400
-    api.answers["/users/me"] = (401, "")
-    assert (await get_token(web)).status_code == 403
-    api.down = True
-    assert (await get_token(web)).status_code == 503
-
-
-async def test_token_life(web):
-    answer = (await get_token(web)).json()
-    assert answer["expiresIn"] == 600 and jwt()[:20] not in answer["token"]
-    assert (await get_token(web, jwt(seconds=30))).json()["expiresIn"] <= 30
-    old = (await get_token(web, jwt(seconds=-1))).json()["token"]
-    assert (await ask(web, "Hello", token=old)).status_code == 401
-
-
-async def test_only_chosen_agencies_and_staff(web, api):
-    assert (await get_token(web, jwt(agency=8))).status_code == 403
-    api.answers["/users/me"] = {"userId": 9, "roleId": 5}
-    assert (await get_token(web)).status_code == 403
-
-
-async def test_tokens_of_the_app_and_of_assistants_do_not_mix(web):
-    _, tokens = await connect(web)
-    assert (await ask(web, "Hello", token=tokens["access_token"])).status_code == 401
-    assert (await call(web, (await get_token(web)).json()["token"], "tools/list")).status_code == 401
-
-
 async def test_question_uses_the_tools_as_the_user(web, api):
     api.answers["/offices"] = [{"officeId": "A", "name": "Main"}]
     api.groq = [[("list_offices", {})], "You have one office: Main."]
-    user = jwt()
-    token = (await get_token(web, user)).json()["token"]
-    answer = await ask(web, *["old"] * 6, "Which offices?", token=token, help="Click Offices.")
+    user = token()
+    answer = await ask(web, *["old"] * 6, "Which offices?", user=user)
     assert answer.json() == {"answer": "You have one office: Main."}
-    assert api.requests[-2].headers["authorization"] == f"Bearer {user}"
+    assert [r.headers["authorization"] for r in api.requests] == [f"Bearer {user}"]
     first, second = api.groq_asked
     assert [m["content"] for m in first["messages"][1:]] == ["old"] * 4 + ["Which offices?"]
-    assert "2026-12-30" in first["messages"][0]["content"] and "Click Offices." in first["messages"][0]["content"]
+    assert "2026-12-30" in first["messages"][0]["content"]
     assert json.loads(second["messages"][-1]["content"])["items"] == [{"officeId": "A", "name": "Main"}]
-    assert user not in json.dumps(api.groq_asked) and token not in json.dumps(api.groq_asked)
+    assert user not in json.dumps(api.groq_asked)
     assert len(json.dumps(first["tools"])) < 9000
+
+
+async def test_a_client_is_refused(web, api):
+    answer = await ask(web, "Hello", user=token(role_id="5"))
+    assert answer.status_code == 403 and "not switched on" in answer.json()["error"]
+    assert not api.groq_asked
 
 
 async def test_a_refused_tool_is_told_to_groq(web, api):
@@ -134,7 +85,6 @@ async def test_wrong_questions(web, api):
         (["a", "b"], {}),
         ([], {}),
         (["a"], {"today": "x"}),
-        (["a"], {"help": 5}),
         (["a"], {"messages": [{"role": "system", "content": "x"}]}),
     ):
         assert (await ask(web, *texts, **extra)).status_code == 400

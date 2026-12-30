@@ -13,7 +13,7 @@ from mcp_types import ToolAnnotations
 from pydantic import Field
 
 from .api import ApiError, Wp360Api
-from .auth import Wp360AccessToken
+from .auth import UserToken
 from .shape import clean, local_times, only, page_of, paged
 
 logger = logging.getLogger("wp360_mcp")
@@ -60,7 +60,7 @@ def register_tools(server: MCPServer, api: Wp360Api) -> None:
         return add
 
     async def get(path: str, **params: Any) -> Any:
-        return await api.get(_user().session, path, params)
+        return await api.get(_user().token, path, params)
 
     async def get_page(path: str, page: int, page_size: int, **params: Any) -> dict[str, Any]:
         data = await get(path, page=page, pageSize=page_size, **params)
@@ -275,9 +275,9 @@ def register_tools(server: MCPServer, api: Wp360Api) -> None:
         return clean(data)
 
 
-def _user() -> Wp360AccessToken:
+def _user() -> UserToken:
     token = get_access_token()
-    if not isinstance(token, Wp360AccessToken):
+    if not isinstance(token, UserToken):
         raise ToolError("Not signed in.")
     return token
 

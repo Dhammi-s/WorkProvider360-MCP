@@ -1,4 +1,4 @@
-"""Answers a question with Groq. The tools run here, so Groq gets the results it needs but never a sign-in."""
+"""Answers a question with Groq. The tools run here, so Groq gets the results it needs but never the token."""
 
 import asyncio
 import json
@@ -12,7 +12,7 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .auth import Wp360AccessToken
+from .auth import UserToken
 from .tools import INSTRUCTIONS
 
 logger = logging.getLogger("wp360_mcp")
@@ -28,7 +28,7 @@ _SYSTEM = (
 - Call tools to get facts; never invent data. Leave out parameters that you do not need. Use page_size 20 or less.
 - Say when a list is not complete, and give the total.
 - Answer briefly in the language of the question, in plain text with simple "- " lists. No tables, no Markdown.
-- Only help with WorkProvider360: how to use it, and this agency's data. If you do not know, say so.
+- Only help with this agency's data. For questions about how to use the app, say: choose "App help" below the chat.
 Today is """
 )
 
@@ -47,12 +47,10 @@ class Groq:
         self._http = httpx2.AsyncClient(timeout=httpx2.Timeout(60, connect=15), transport=transport)
         self._tools: list[dict[str, Any]] = []
 
-    async def answer(self, user: Wp360AccessToken, history: list[dict[str, str]], today: date, help_text: str = "") -> str:
+    async def answer(self, user: UserToken, history: list[dict[str, str]], today: date) -> str:
         if not self._tools:
             self._tools = [_describe(t) for t in await self._server.list_tools()]
         system = {"role": "system", "content": f"{_SYSTEM}{today:%A} {today.isoformat()}."}
-        if help_text:
-            system["content"] += f"\nHow the app works, for questions about using it:\n{help_text}"
         messages: list[dict[str, Any]] = [system, *history]
         for _ in range(MAX_ROUNDS):
             reply = await self._complete(messages)
@@ -65,8 +63,8 @@ class Groq:
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
         return "This question needs too many steps. Ask for a smaller part of it."
 
-    async def _run(self, user: Wp360AccessToken, function: dict[str, Any]) -> str:
-        reset = auth_context_var.set(AuthenticatedUser(user))  # what the MCP sign-in does for other assistants
+    async def _run(self, user: UserToken, function: dict[str, Any]) -> str:
+        reset = auth_context_var.set(AuthenticatedUser(user))  # what /mcp does for other assistants
         try:
             arguments = json.loads(function.get("arguments") or "{}") or {}
             result = await self._server.call_tool(function["name"], arguments)

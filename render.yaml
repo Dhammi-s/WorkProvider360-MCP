@@ -4,17 +4,14 @@ services:
     name: workprovider360-mcp
     runtime: docker
     plan: free # sleeps after 15 quiet minutes; "starter" stays awake
-    numInstances: 1 # sign-in codes are kept in memory, so never more than one
     autoDeployTrigger: checksPass # only when the tests on GitHub pass
     healthCheckPath: /health
     envVars:
       - key: WP360_API_URL
         value: https://workprovider360.runasp.net/api
-      - key: TOKEN_SECRET
-        generateValue: true # Render makes a random value once and keeps it
-      - key: APP_KEY # for the assistant in the app; copy it to the vault of the API
-        generateValue: true
-      - key: GROQ_API_KEY # Render asks for it
+      - key: JWT_SECRET # the same value as Jwt:SigningKey of the API; Render asks for it
         sync: false
-      - key: CHAT_AGENCY_IDS # agencies that may use it in the app, for example 7,12
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CHAT_AGENCY_IDS # agencies that may use it, for example 7,12; empty: every agency
         sync: false

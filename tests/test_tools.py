@@ -1,7 +1,7 @@
 import logging
 
 import pytest
-from helpers import call, connect, tool
+from conftest import token as make_token
 
 pytestmark = pytest.mark.anyio
 
@@ -17,8 +17,27 @@ def user(user_id, name, role="User", **more):
 
 
 @pytest.fixture
-async def token(web):
-    return (await connect(web))[1]["access_token"]
+def token():
+    return make_token()
+
+
+async def call(web, token, method, params=None):
+    return await web.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+        },
+    )
+
+
+async def tool(web, token, name, **arguments):
+    result = (await call(web, token, "tools/call", {"name": name, "arguments": arguments})).json()["result"]
+    if result.get("isError"):
+        return result["content"][0]["text"]
+    return result["structuredContent"]
 
 
 async def test_every_tool_is_read_only_and_described(web, token):
@@ -32,8 +51,8 @@ async def test_calls_run_as_the_signed_in_user_and_only_read(web, token, api):
     answer = await tool(web, token, "who_am_i")
     assert answer["agency"] == {"agencyId": 7, "agencyName": "Sunrise"}
     assert "salary" not in answer["user"] and "avatarUrl" not in answer["user"]
-    assert {r.headers["authorization"] for r in api.requests[1:]} == {"Bearer wp-access-1"}
-    assert {r.method for r in api.requests[1:]} == {"GET"}
+    assert {r.headers["authorization"] for r in api.requests} == {f"Bearer {token}"}
+    assert {r.method for r in api.requests} == {"GET"}
 
 
 async def test_find_staff(web, token, api):
