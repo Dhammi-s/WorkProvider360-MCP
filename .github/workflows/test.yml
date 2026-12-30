@@ -1,0 +1,35 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t wp360-mcp .
+      - name: Start the image and check that it answers
+        run: |
+          docker run -d --name mcp -p 8000:8000 \
+            -e WP360_API_URL=https://api.example.com/api \
+            -e PUBLIC_URL=http://localhost:8000 \
+            -e TOKEN_SECRET=only-for-this-test-only-for-this-test \
+            wp360-mcp
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://localhost:8000/health \
+            || { docker logs mcp; exit 1; }

@@ -1,0 +1,14 @@
+# Render (https://render.com) reads this file: New > Blueprint > choose this repository.
+services:
+  - type: web
+    name: workprovider360-mcp
+    runtime: docker
+    plan: free # sleeps after 15 quiet minutes; "starter" stays awake
+    numInstances: 1 # sign-in codes are kept in memory, so never more than one
+    autoDeployTrigger: checksPass # only when the tests on GitHub pass
+    healthCheckPath: /health
+    envVars:
+      - key: WP360_API_URL
+        value: https://workprovider360.runasp.net/api
+      - key: TOKEN_SECRET
+        generateValue: true # Render makes a random value once and keeps it
